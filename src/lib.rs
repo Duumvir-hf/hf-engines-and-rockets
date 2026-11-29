@@ -182,6 +182,10 @@ struct Values {
 }
 
 static SUPPORTED_VERSION: AtomicBool = AtomicBool::new(false);
+/// True only when the loader named a *different* known version; an unknown/empty string is treated
+/// as the current build (the Modloader cannot always identify a repacked executable, and every hook
+/// site is byte-checked anyway).
+static KNOWN_OTHER_VERSION: AtomicBool = AtomicBool::new(false);
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 static VERBOSE: AtomicBool = AtomicBool::new(false);
 static VALUES: OnceLock<usize> = OnceLock::new();
@@ -599,11 +603,21 @@ unsafe fn retarget(site: &Site, value_address: usize) -> Result<i32, String> {
 
 #[no_mangle]
 unsafe extern "C" fn version(version: *const c_char) -> bool {
-    // SAFETY: the loader passes a live NUL-terminated version string.
-    let supported =
-        !version.is_null() && unsafe { CStr::from_ptr(version) }.to_bytes() == b"Steam 1.163";
+    // SAFETY: the loader passes a live NUL-terminated version string (or null).
+    let name = if version.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(version) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    let supported = name == "Steam 1.163";
+    let unknown = name.is_empty() || name.eq_ignore_ascii_case("unknown");
     SUPPORTED_VERSION.store(supported, Ordering::Relaxed);
-    supported
+    KNOWN_OTHER_VERSION.store(!supported && !unknown, Ordering::Relaxed);
+    // Accept unless the loader named a different *known* version: the hook sites are byte-checked
+    // anyway, and a repacked or re-signed executable the loader cannot identify is still 1.163.
+    !KNOWN_OTHER_VERSION.load(Ordering::Relaxed)
 }
 
 #[no_mangle]
@@ -616,11 +630,23 @@ unsafe extern "C" fn init() -> bool {
     log::info!(
         "hf_tuning v{}: image base {image_base:#x}, version {}",
         env!("CARGO_PKG_VERSION"),
-        if supported { "Steam 1.163" } else { "unsupported" }
+        if supported {
+            "Steam 1.163"
+        } else if KNOWN_OTHER_VERSION.load(Ordering::Relaxed) {
+            "a different known version"
+        } else {
+            "unreported (assuming Steam 1.163)"
+        }
     );
-    if !supported {
-        log::error!("hf_tuning: needs Steam 1.163; not started");
+    if KNOWN_OTHER_VERSION.load(Ordering::Relaxed) {
+        log::error!("hf_tuning: the loader reported a different known game version; not started");
         return false;
+    }
+    if !supported {
+        log::warn!(
+            "hf_tuning: the Modloader could not identify the executable; continuing with the \
+             compiled Steam 1.163 addresses (every hook site is byte-checked)"
+        );
     }
     if image_base != IMAGE_BASE {
         log::error!(

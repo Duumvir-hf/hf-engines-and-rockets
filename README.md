@@ -12,8 +12,9 @@ no scripting, no editor, one JSON file:
 1. [logdot's HighFleet Modloader](https://github.com/logdot/Highfleet-Modloader).
 2. Copy `Modloader/mods/hf_tuning.dll` and `Modloader/config/tuning.json` into the game's `Modloader/`
    folder (the release zip already has that layout).
-3. Edit `Modloader/config/tuning.json`, start the game. The mod refuses to start on any version other
-   than Steam 1.163.
+3. Edit `Modloader/config/tuning.json`, start the game. The mod needs HighFleet 1.163: it refuses a
+   *different known* game version, and if the Modloader cannot identify your executable it says so and
+   runs anyway (every patch site is byte-checked, so a wrong build fails instead of patching blind).
 
 Prefer to build it yourself? `cargo build --release` and take `target/release/hf_tuning.dll`; it is
 built against `highfleet-mod-api` v4.0.0 and `patchy-rs` v0.1.0.
